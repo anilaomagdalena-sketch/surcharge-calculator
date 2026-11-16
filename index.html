@@ -221,7 +221,7 @@
         </div>
       </div>
       <div class="per-guest-section">
-        <div class="section-label">▌ ゲスト請求額（人数別・10ペソ切り上げ）</div>
+        <div class="section-label">▌ ゲスト請求額（₱1,500固定 ÷ 人数・10ペソ切り上げ／1日・半日共通）</div>
         <div class="guest-table" id="guestTable"></div>
       </div>
       <div class="formula" id="boatFormula">価格を入力すると計算式が表示されます</div>
@@ -233,10 +233,17 @@
         <div class="card-icon car">🚐</div>
         <div class="card-title">TRANSFER SURCHARGE<small>送迎車サーチャージ</small></div>
       </div>
-      <div class="section-label">▌ 1台あたりサーチャージ</div>
-      <div class="result-block" style="border:1px solid rgba(255,107,53,0.12);background:rgba(5,24,34,0.5);border-radius:10px;padding:16px;">
-        <div class="result-block-label">1ペソ上昇ごとに +₱20</div>
-        <div class="big-num orange" id="carSurcharge">—<span class="unit">₱</span></div>
+      <p class="note" style="margin:-8px 0 16px">送迎車のベース料金：<strong>₱4,700</strong></p>
+      <div class="section-label">▌ 1台あたり</div>
+      <div class="result-cols">
+        <div class="result-block" style="border:1px solid rgba(255,107,53,0.12);">
+          <div class="result-block-label">サーチャージ（1ペソ上昇ごとに +₱20）</div>
+          <div class="big-num orange" id="carSurcharge">—<span class="unit">₱</span></div>
+        </div>
+        <div class="result-block" style="border:1px solid rgba(255,107,53,0.12);">
+          <div class="result-block-label">合計（ベース₱4,700＋サーチャージ）</div>
+          <div class="big-num" id="carTotal">—<span class="unit">₱</span></div>
+        </div>
       </div>
       <div class="formula" id="carFormula">価格を入力すると計算式が表示されます</div>
     </div>
@@ -282,6 +289,8 @@
 
 <script>
   const BASE = 60;
+  const CAR_BASE_FARE = 4700; // 送迎車のベース料金
+  const GUEST_BOAT_FIXED = 1500; // ゲストへのボートサーチャージ（1日・半日共通の固定額）
   let guests = 1;
   let log = JSON.parse(localStorage.getItem('vmLog') || '[]');
 
@@ -294,10 +303,7 @@
 
   function changeGuests(d) {
     guests = Math.min(6, Math.max(1, guests + d));
-    document.getElementById('guestDisplay').textContent = guests;
-    document.getElementById('btnMinus').disabled = guests <= 1;
-    document.getElementById('btnPlus').disabled  = guests >= 6;
-    update();
+    syncGuests();
   }
 
   function update() {
@@ -323,9 +329,6 @@
     // BOAT
     const pay1day  = diff * 15;
     const payHalf  = pay1day * 0.7;
-    const guest1day = pay1day + 500;
-    const guestHalf = payHalf + 500;
-
     const e1 = document.getElementById('boatPay1day');
     const e2 = document.getElementById('boatPayHalf');
     e1.innerHTML = `${fmt(pay1day)}<span class="unit">₱</span>`;
@@ -335,32 +338,10 @@
     e2.className = `big-num ${diff === 0 ? 'zero' : 'green'}`;
     pulse(e2);
 
-    // guest table
-    const table = document.getElementById('guestTable');
-    table.innerHTML = '';
-    for (let n = 1; n <= 6; n++) {
-      const half = ru10(guestHalf / n);
-      const full = ru10(guest1day / n);
-      const cell = document.createElement('div');
-      cell.className = `guest-cell${n === guests ? ' active' : ''}`;
-      cell.onclick = () => { guests = n; update(); };
-      cell.innerHTML = `
-        <div class="gc-n">${n}名</div>
-        <div class="gc-half">${fmt(half)}<br><span style="font-size:9px;color:var(--muted)">₱</span></div>
-        <div class="gc-full">${fmt(full)}<br><span style="font-size:9px;color:var(--muted)">₱</span></div>
-        <div class="gc-lbl">半日 / 1日</div>`;
-      table.appendChild(cell);
-    }
-
-    const selHalf = ru10(guestHalf / guests);
-    const selFull = ru10(guest1day / guests);
     document.getElementById('boatFormula').innerHTML =
       `ボート支払い（1日）: (${price} − 60) × 15 = <strong>${fmt(pay1day)} ₱</strong>\n` +
       `ボート支払い（半日）: ${fmt(pay1day)} × 0.7 = <strong>${fmt(payHalf)} ₱</strong>\n` +
-      `ゲスト請求合計（1日）: ${fmt(pay1day)} + 500 = <strong>${fmt(guest1day)} ₱</strong>\n` +
-      `ゲスト請求合計（半日）: ${fmt(payHalf)} + 500 = <strong>${fmt(guestHalf)} ₱</strong>\n` +
-      `ゲスト${guests}名：半日 ${fmt(guestHalf)} ÷ ${guests} → 切上 = <strong>${fmt(selHalf)} ₱/人</strong>\n` +
-      `ゲスト${guests}名：1日  ${fmt(guest1day)} ÷ ${guests} → 切上 = <strong>${fmt(selFull)} ₱/人</strong>`;
+      guestFormula();
 
     // CAR
     const carAmt = diff > 0 ? diff * 20 : 0;
@@ -368,23 +349,58 @@
     eCar.innerHTML = `${fmt(carAmt)}<span class="unit">₱</span>`;
     eCar.className = `big-num ${carAmt === 0 ? 'zero' : 'orange'}`;
     pulse(eCar);
-    document.getElementById('carFormula').innerHTML = diff <= 0
-      ? 'ディーゼルが基準以下のため、サーチャージなし'
-      : `(${price} − 60) × 20 = <strong>₱${fmt(carAmt)}</strong>`;
+    const carTotal = CAR_BASE_FARE + carAmt;
+    const eTot = document.getElementById('carTotal');
+    eTot.innerHTML = `${fmt(carTotal)}<span class="unit">₱</span>`;
+    eTot.className = 'big-num';
+    pulse(eTot);
+    document.getElementById('carFormula').innerHTML = (diff <= 0
+      ? 'ディーゼルが基準以下のため、サーチャージなし\n'
+      : `サーチャージ: (${price} − 60) × 20 = <strong>₱${fmt(carAmt)}</strong>\n`) +
+      `合計: ${fmt(CAR_BASE_FARE)} + ${fmt(carAmt)} = <strong>₱${fmt(carTotal)}</strong>`;
 
     // store for save
     cur = { price, pay1day, payHalf, carAmt };
     btnSave.disabled = false;
   }
 
+  // ゲスト請求：₱1,500 固定を人数で割り、10ペソ単位で切り上げ（ディーゼル価格に関係なし）
+  function renderGuestTable() {
+    const table = document.getElementById('guestTable');
+    table.innerHTML = '';
+    for (let n = 1; n <= 6; n++) {
+      const per = ru10(GUEST_BOAT_FIXED / n);
+      const cell = document.createElement('div');
+      cell.className = `guest-cell${n === guests ? ' active' : ''}`;
+      cell.onclick = () => { guests = n; syncGuests(); };
+      cell.innerHTML = `
+        <div class="gc-n">${n}名</div>
+        <div class="gc-full">${fmt(per)}<br><span style="font-size:9px;color:var(--muted)">₱</span></div>
+        <div class="gc-lbl">1人あたり</div>`;
+      table.appendChild(cell);
+    }
+  }
+
+  function guestFormula() {
+    const per = ru10(GUEST_BOAT_FIXED / guests);
+    return `ゲスト請求（1日・半日共通）: ${fmt(GUEST_BOAT_FIXED)} ÷ ${guests} → 10ペソ切上 = <strong>${fmt(per)} ₱/人</strong>`;
+  }
+
+  function syncGuests() {
+    document.getElementById('guestDisplay').textContent = guests;
+    document.getElementById('btnMinus').disabled = guests <= 1;
+    document.getElementById('btnPlus').disabled  = guests >= 6;
+    renderGuestTable();
+    update();
+  }
+
   function clearDisplay() {
-    ['boatPay1day','boatPayHalf','carSurcharge'].forEach(id => {
+    ['boatPay1day','boatPayHalf','carSurcharge','carTotal'].forEach(id => {
       const el = document.getElementById(id);
       el.innerHTML = '—<span class="unit">₱</span>';
       el.className = 'big-num';
     });
-    document.getElementById('guestTable').innerHTML = '';
-    document.getElementById('boatFormula').textContent = '価格を入力すると計算式が表示されます';
+    document.getElementById('boatFormula').innerHTML = 'ボート支払いは価格を入力すると表示されます\n' + guestFormula();
     document.getElementById('carFormula').textContent  = '価格を入力すると計算式が表示されます';
   }
 
@@ -465,6 +481,8 @@
   document.getElementById('dieselPrice').addEventListener('input', update);
 
   // init
+  renderGuestTable();
+  clearDisplay();
   renderLog();
 </script>
 </body>
