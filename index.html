@@ -221,7 +221,7 @@
         </div>
       </div>
       <div class="per-guest-section">
-        <div class="section-label">▌ ゲスト請求額（₱1,500固定 ÷ 人数・10ペソ切り上げ／1日・半日共通）</div>
+        <div class="section-label">▌ ゲスト請求額（₱1,500固定 ÷ 人数・切り上げなし／1日・半日共通）</div>
         <div class="guest-table" id="guestTable"></div>
       </div>
       <div class="formula" id="boatFormula">価格を入力すると計算式が表示されます</div>
@@ -294,7 +294,7 @@
   let guests = 1;
   let log = JSON.parse(localStorage.getItem('vmLog') || '[]');
 
-  const ru10  = v => Math.ceil(v / 10) * 10;
+  const r2    = v => Math.round(v * 100) / 100; // ゲスト請求は割った額そのまま（小数2桁）
   const fmt   = v => Number.isFinite(v) ? v.toLocaleString('en-PH') : '—';
   const pulse = el => { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); };
 
@@ -364,12 +364,12 @@
     btnSave.disabled = false;
   }
 
-  // ゲスト請求：₱1,500 固定を人数で割り、10ペソ単位で切り上げ（ディーゼル価格に関係なし）
+  // ゲスト請求：₱1,500 固定を人数で割った額そのまま（切り上げない。2026-12-02 オーナー指示。ディーゼル価格に関係なし）
   function renderGuestTable() {
     const table = document.getElementById('guestTable');
     table.innerHTML = '';
     for (let n = 1; n <= 6; n++) {
-      const per = ru10(GUEST_BOAT_FIXED / n);
+      const per = r2(GUEST_BOAT_FIXED / n);
       const cell = document.createElement('div');
       cell.className = `guest-cell${n === guests ? ' active' : ''}`;
       cell.onclick = () => { guests = n; syncGuests(); };
@@ -382,8 +382,8 @@
   }
 
   function guestFormula() {
-    const per = ru10(GUEST_BOAT_FIXED / guests);
-    return `ゲスト請求（1日・半日共通）: ${fmt(GUEST_BOAT_FIXED)} ÷ ${guests} → 10ペソ切上 = <strong>${fmt(per)} ₱/人</strong>`;
+    const per = r2(GUEST_BOAT_FIXED / guests);
+    return `ゲスト請求（1日・半日共通）: ${fmt(GUEST_BOAT_FIXED)} ÷ ${guests} = <strong>${fmt(per)} ₱/人</strong>`;
   }
 
   function syncGuests() {
